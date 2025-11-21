@@ -1,0 +1,131 @@
+// ==UserScript==
+// @name         Swagbucks Auto Profiler
+// @namespace    http://tampermonkey.net/
+// @version      2025-11-21
+// @description  Open any Profiler survey
+// @author       You
+// @match        https://www.swagbucks.com/surveys/profiler-category*
+// @run-at       document-idle
+// @grant        none
+// ==/UserScript==
+
+(function () {
+  const LOOP_INTERVAL_MS = 4000;
+  const CLICK_DELAY_MS = 500;
+
+  const LIST_PREFIX = 'question-container_list__';
+  const CTA_PREFIX = 'question-container_cta__';
+  const NEXT_PREFIX = 'question-container_nextCta__';
+
+  const listButtonsSelector = `:is(ul[class^="${LIST_PREFIX}"], ul[class*=" ${LIST_PREFIX}"]) button`;
+  const ctaButtonsSelector = `:is(button[class^="${CTA_PREFIX}"], button[class*=" ${CTA_PREFIX}"])`;
+  const nextButtonSelector = `:is(button[class^="${NEXT_PREFIX}"], button[class*=" ${NEXT_PREFIX}"])`;
+
+  const isVisible = (el) => {
+    if (!el) return false;
+    const cs = getComputedStyle(el);
+    return cs.visibility !== 'hidden' && cs.display !== 'none' && el.offsetWidth + el.offsetHeight > 0;
+  };
+
+  function getOptionButtons() {
+    let buttons = [...document.querySelectorAll(`${listButtonsSelector}[aria-label^="Select"]`)].filter(isVisible);
+    if (buttons.length) return buttons;
+
+    buttons = [...document.querySelectorAll('button[aria-label^="Select"]')].filter(isVisible);
+    if (buttons.length) return buttons;
+
+    buttons = [...document.querySelectorAll(ctaButtonsSelector)].filter(isVisible);
+    if (buttons.length) return buttons;
+
+    const inputs = [...document.querySelectorAll('input[type="checkbox"][aria-label^="Select"]')];
+    const labels = inputs
+      .map(i => document.querySelector(`label[for="${i.id}"]`))
+      .filter(Boolean)
+      .filter(isVisible);
+    return labels;
+  }
+
+  function getUncheckedPickOrRandom(options) {
+    const inputs = [...document.querySelectorAll('input[type="checkbox"][aria-label^="Select"]')];
+    const unchecked = inputs.filter(i => i.getAttribute('aria-checked') !== 'true' && !i.checked);
+
+    if (unchecked.length) {
+      const i = unchecked[Math.floor(Math.random() * unchecked.length)];
+      const label = document.querySelector(`label[for="${i.id}"]`);
+      return label || i.closest('button') || i;
+    }
+    return options[Math.floor(Math.random() * options.length)];
+  }
+
+  // ——— Next ———
+  function getNextButton() {
+    let btn = document.querySelector('button[aria-label="Next"]');
+    if (btn && isVisible(btn)) return btn;
+
+    btn = document.querySelector(nextButtonSelector);
+    if (btn && isVisible(btn)) return btn;
+
+    const byText = [...document.querySelectorAll('button')].find(b => /next/i.test(b.textContent || '') && isVisible(b));
+    return byText || null;
+  }
+
+  function clickOption(el) {
+    const container = (el.closest && el.closest('button')) || el;
+    const labelText =
+      (container.getAttribute && container.getAttribute('aria-label')) ||
+      (container.textContent ? container.textContent.trim() : 'Select');
+
+    if (container.scrollIntoView) {
+      container.scrollIntoView({ behavior: 'smooth', block: 'center' });
+    }
+
+    if (el.tagName === 'LABEL') {
+      el.click();
+      const forId = el.getAttribute('for');
+      const input = document.getElementById(forId);
+      if (input) {
+        input.dispatchEvent(new Event('change', { bubbles: true }));
+        input.dispatchEvent(new Event('input', { bubbles: true }));
+      }
+      return;
+    }
+
+    if (el.tagName === 'INPUT') {
+      el.click();
+      el.dispatchEvent(new Event('change', { bubbles: true }));
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return;
+    }
+
+    container.click();
+  }
+
+  function doStep() {
+    const options = getOptionButtons();
+    if (!options.length) {
+      return;
+    }
+
+    const pick = getUncheckedPickOrRandom(options);
+    clickOption(pick);
+
+    setTimeout(() => {
+      const nextBtn = getNextButton();
+      if (!nextBtn) {
+        return;
+      }
+      if (nextBtn.scrollIntoView) {
+        nextBtn.scrollIntoView({ behavior: 'smooth', block: 'center' });
+      }
+      nextBtn.click();
+    }, CLICK_DELAY_MS);
+  }
+
+  if (window.__sbInterval) clearInterval(window.__sbInterval);
+  setTimeout(doStep, 300);
+  window.__sbInterval = setInterval(doStep, LOOP_INTERVAL_MS);
+
+  window.stopSb = () => {
+    clearInterval(window.__sbInterval);
+  };
+})();
